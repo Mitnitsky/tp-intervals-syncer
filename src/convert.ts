@@ -15,6 +15,25 @@ const sportTypes = new Map<number, string>([
 
 const trainingPeaksDayOffType = 7;
 
+export function formatTrainingPeaksText(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => {
+      if (!/^[ \t]*(?:WU|MS|CD):/i.test(line) || !/[ \t]+\|[ \t]+/.test(line)) {
+        return line;
+      }
+      const parts = line.split(/[ \t]+\|[ \t]+/);
+      // Don't turn inline prose into new steps parsed by the workout builder.
+      if (parts.some((part) => /^(?:(?:WU|MS|CD):[ \t]*)?-/i.test(part.trim()))) {
+        return line;
+      }
+      return parts
+        .map((part) => part.trim().replace(/^(WU|MS|CD):[ \t]*/i, "$1:\n"))
+        .join("\n\n");
+    })
+    .join("\n");
+}
+
 function metricText(value: number): string {
   return Number.parseFloat(value.toPrecision(6)).toString();
 }
@@ -163,8 +182,12 @@ export function trainingPeaksWorkoutToEvent(
     ? sportTypes.get(workout.workoutTypeValueId)
     : undefined;
   const sourceText = [
-    workout.description?.trim(),
-    workout.coachComments?.trim() ? `Coach:\n${workout.coachComments.trim()}` : undefined,
+    workout.description?.trim()
+      ? formatTrainingPeaksText(workout.description.trim())
+      : undefined,
+    workout.coachComments?.trim()
+      ? `Coach:\n${formatTrainingPeaksText(workout.coachComments.trim())}`
+      : undefined,
   ]
     .filter((text): text is string => Boolean(text))
     .join("\n\n");

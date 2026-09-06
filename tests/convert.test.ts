@@ -1,8 +1,110 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatTrainingPeaksText,
   trainingPeaksStructureToIntervals,
   trainingPeaksWorkoutToEvent,
 } from "../src/convert.js";
+
+describe("TrainingPeaks text formatting", () => {
+  const compact =
+    "WU: 5min RPE 3 Mobility | MS: 3x15-20 reps Exercise A RPE 7, 60sec Rest | " +
+    "3x12-15 reps Exercise B (each side) RPE 8, 60sec Rest | CD: 5min RPE 2 Stretching";
+  const formatted =
+    "WU:\n5min RPE 3 Mobility\n\nMS:\n3x15-20 reps Exercise A RPE 7, 60sec Rest\n\n" +
+    "3x12-15 reps Exercise B (each side) RPE 8, 60sec Rest\n\nCD:\n5min RPE 2 Stretching";
+
+  it("adds only whitespace in place of compact section separators", () => {
+    const result = formatTrainingPeaksText(compact);
+
+    expect(result).toBe(formatted);
+    expect(result.replace(/\s/g, "")).toBe(compact.replace(/[|\s]/g, ""));
+    expect(result).not.toMatch(/^-/m);
+  });
+
+  it("preserves the remaining paragraphs and is idempotent", () => {
+    const paragraphs = "\n\nKeep all instructions unchanged.\nOptions: A | B";
+    const result = formatTrainingPeaksText(compact + paragraphs);
+
+    expect(result).toBe(formatted + paragraphs);
+    expect(formatTrainingPeaksText(result)).toBe(result);
+  });
+
+  it.each([
+    "",
+    "Use option A | B.",
+    "| Section | Instructions |\n| WU | 5min |",
+    "Main 3x\n- 5m 85% Work | cue\n- 1m 50% intensity=rest",
+    "WU: - 5m 50% | MS: - 20m 75%",
+    "WU: Mobility | - 10m 60% | CD: Stretching",
+    "WU: 5min RPE 3 Mobility\nMS: Keep this layout",
+  ])("leaves unrelated or already multiline text unchanged: %s", (text) => {
+    expect(formatTrainingPeaksText(text)).toBe(text);
+  });
+
+  it.each([7, 100, 3])(
+    "formats descriptions and coach comments without changing other event fields (type %i)",
+    (workoutTypeValueId) => {
+      const workout = {
+        workoutId: 25,
+        workoutDay: "2026-08-22",
+        workoutTypeValueId,
+        title: "Training session",
+        totalTimePlanned: 0.5,
+        distancePlanned: 4000,
+        tssPlanned: 25,
+        ifPlanned: 0.7,
+        description: compact,
+        coachComments: compact,
+      };
+      const original = structuredClone(workout);
+      const baseline = trainingPeaksWorkoutToEvent({
+        ...workout,
+        description: "Unformatted description",
+        coachComments: "Unformatted coach comment",
+      });
+      const result = trainingPeaksWorkoutToEvent(workout);
+
+      expect(result?.description).toContain(`${formatted}\n\nCoach:\n${formatted}`);
+      expect(result).toEqual({ ...baseline, description: result?.description });
+      expect(workout).toEqual(original);
+    },
+  );
+
+  it("preserves structured steps and planned metrics alongside formatted source text", () => {
+    const workout = {
+      workoutId: 26,
+      workoutDay: "2026-08-22",
+      workoutTypeValueId: 3,
+      totalTimePlanned: 0.5,
+      tssPlanned: 25,
+      ifPlanned: 0.7,
+      structure: {
+        primaryIntensityMetric: "percentOfThresholdHr",
+        structure: [
+          {
+            type: "step",
+            steps: [
+              {
+                length: { value: 1800, unit: "second" },
+                targets: [{ minValue: 80, maxValue: 88 }],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const original = structuredClone(workout);
+    const baseline = trainingPeaksWorkoutToEvent(workout);
+    const result = trainingPeaksWorkoutToEvent({ ...workout, description: compact });
+
+    expect(result).toEqual({
+      ...baseline,
+      description: `${formatted}\n\n${baseline?.description}`,
+    });
+    expect(result?.description).toContain("Main\n- 30m 80-88% LTHR");
+    expect(workout).toEqual(original);
+  });
+});
 
 describe("TrainingPeaks conversion", () => {
   it("converts a structured run with repeats and recovery", () => {

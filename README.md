@@ -13,6 +13,8 @@ Intervals.icu. TrainingPeaks wins when a matching event differs.
   from 05:00, Tuesday/Thursday swims at 06:15, and Friday/Saturday workouts
   sequentially from 06:00 using their planned durations and TrainingPeaks order.
 - Converts TrainingPeaks notes to Intervals notes and Day Off entries to `Rest Day`.
+- Formats compact, pipe-separated `WU:` / `MS:` / `CD:` instructions with headings
+  and line breaks, preserving the wording, prescriptions, and structured workout steps.
 - Deletes stale future events only when they are explicitly managed by this sync
   (`external_id` starts with `tp:`). Manual and unrelated Intervals events are preserved.
 - Supports a no-write dry run.

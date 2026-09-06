@@ -127,6 +127,50 @@ describe("authoritative sync", () => {
     expect(intervals.createEvent).not.toHaveBeenCalled();
   });
 
+  it("updates only compact descriptions and preserves the formatting on later syncs", async () => {
+    const existing: IntervalsEvent = {
+      id: 1005,
+      start_date_local: "2026-08-15T00:00:00",
+      name: "Strength",
+      category: "NOTE",
+      description: "WU: 5min RPE 3 Mobility | MS: 3x15 reps Exercise A, 60sec Rest",
+      external_id: "tp:103",
+    };
+    const workouts = [
+      {
+        workoutId: 103,
+        workoutDay: "2026-08-15",
+        workoutTypeValueId: 100,
+        title: existing.name,
+        description: existing.description,
+      },
+    ];
+    const intervals = new FakeIntervals([existing]);
+
+    const result = await syncWorkouts(workouts, intervals, options);
+    const formatted = "WU:\n5min RPE 3 Mobility\n\nMS:\n3x15 reps Exercise A, 60sec Rest";
+
+    expect(result.updated).toEqual([
+      expect.objectContaining({ eventId: 1005, changedFields: ["description"] }),
+    ]);
+    expect(intervals.updateEvent).toHaveBeenCalledExactlyOnceWith(1005, {
+      start_date_local: existing.start_date_local,
+      name: existing.name,
+      category: existing.category,
+      external_id: existing.external_id,
+      description: formatted,
+    });
+    expect(intervals.createEvent).not.toHaveBeenCalled();
+    expect(intervals.deleteEvent).not.toHaveBeenCalled();
+
+    const nextSync = new FakeIntervals([{ ...existing, description: formatted }]);
+    const nextResult = await syncWorkouts(workouts, nextSync, options);
+
+    expect(nextResult.updated).toHaveLength(0);
+    expect(nextResult.unchanged).toHaveLength(1);
+    expect(nextSync.updateEvent).not.toHaveBeenCalled();
+  });
+
   it("deletes managed events removed from TrainingPeaks", async () => {
     const intervals = new FakeIntervals([
       {
