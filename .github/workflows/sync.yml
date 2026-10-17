@@ -42,4 +42,7 @@ jobs:
           fi
           docker run --rm --shm-size=2g \
             -e TP_INTERVALS_SYNC_CONFIG \
+            -e GITHUB_RUN_ID="${{ github.run_id }}" \
+            -e GITHUB_REPOSITORY="${{ github.repository }}" \
+            -e GITHUB_SERVER_URL="${{ github.server_url }}" \
             tp-intervals-syncer:run "${args[@]}"

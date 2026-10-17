@@ -169,11 +169,15 @@ export async function syncWorkouts(
 
   const scheduledPayloads = schedulePlannedWorkouts(payloads);
   const existingEvents = await intervals.getEvents(options.oldest, options.newest);
-  const existingByExternalId = new Map(
-    existingEvents
-      .filter((event) => event.external_id?.startsWith("tp:"))
-      .map((event) => [event.external_id!, event]),
-  );
+  const managedEvents = existingEvents.filter((event) => event.external_id?.startsWith("tp:"));
+  const existingByExternalId = new Map<string, IntervalsEvent[]>();
+  for (const event of managedEvents) {
+    existingByExternalId.set(event.external_id!, [
+      ...(existingByExternalId.get(event.external_id!) ?? []),
+      event,
+    ]);
+  }
+  const retainedEventIds = new Set<number>();
   const untaggedByKey = new Map<string, IntervalsEvent[]>();
   for (const event of existingEvents) {
     if (event.external_id) {
@@ -188,7 +192,10 @@ export async function syncWorkouts(
   const unchanged: SyncItem[] = [];
 
   for (const payload of scheduledPayloads) {
-    let existing = existingByExternalId.get(payload.external_id);
+    const matches = existingByExternalId.get(payload.external_id) ?? [];
+    let existing = matches.find(
+      (event) => event.start_date_local.slice(0, 10) === payload.start_date_local.slice(0, 10),
+    ) ?? matches[0];
     let adopted = false;
     if (!existing) {
       const candidates = untaggedByKey.get(naturalPayloadKey(payload)) ?? [];
@@ -199,6 +206,9 @@ export async function syncWorkouts(
     }
 
     const item = itemFromPayload(payload);
+    if (existing) {
+      retainedEventIds.add(existing.id);
+    }
     const differences = existing ? changedFields(existing, payload) : [];
     if (existing && differences.length === 0) {
       unchanged.push({ ...item, eventId: existing.id });
@@ -219,9 +229,7 @@ export async function syncWorkouts(
     }
   }
 
-  const staleEvents = [...existingByExternalId.values()].filter(
-    (event) => !seenExternalIds.has(event.external_id!),
-  );
+  const staleEvents = managedEvents.filter((event) => !retainedEventIds.has(event.id));
   const deleted = staleEvents
     .map((event) => ({
       eventId: event.id,

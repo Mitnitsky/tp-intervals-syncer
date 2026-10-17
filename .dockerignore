@@ -4,5 +4,8 @@ node_modules
 dist
 coverage
 .env
+config.txt
+local-config.json
+bot-state.json
+bot-state.json.tmp
 test-results
-

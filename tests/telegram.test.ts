@@ -11,7 +11,7 @@ describe("TelegramNotifier", () => {
   });
 
   it("sends a completion summary with the current Actions run", async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () =>
       new Response(JSON.stringify({ ok: true }), { status: 200 }),
     );
     vi.stubGlobal("fetch", fetchMock);
@@ -65,7 +65,7 @@ describe("TelegramNotifier", () => {
     expect(typeof rawBody).toBe("string");
     const body = JSON.parse(rawBody as string) as {
       text: string;
-      reply_markup: { inline_keyboard: Array<Array<{ url: string }>> };
+      reply_markup: { inline_keyboard: Array<Array<{ text: string; url: string }>> };
     };
     expect(body.text).toContain("Dry run completed.");
     expect(body.text).toContain("Source: 20");
@@ -80,9 +80,22 @@ describe("TelegramNotifier", () => {
     expect(detailBody.text).toContain("Full diff: 2026-08-14 — Easy Run");
     expect(detailBody.text).toContain("Before:\nManual import");
     expect(detailBody.text).toContain("After:\nWarmup\n- 30m 70-80% pace");
+    expect(body.reply_markup.inline_keyboard[0]).toEqual([
+      { text: "View run", url: "https://github.com/Mitnitsky/tp-intervals-syncer/actions/runs/123" },
+    ]);
     expect(body.reply_markup.inline_keyboard[0]?.[0]?.url).toBe(
       "https://github.com/Mitnitsky/tp-intervals-syncer/actions/runs/123",
     );
+  });
+
+  it("does not repeat menu controls on notifications outside Actions", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await new TelegramNotifier({ botToken: "token", chatId: "42" }).sendMessage("Ready");
+    const body: unknown = JSON.parse(fetchMock.mock.calls[0]?.[1]?.body as string);
+    expect(body).not.toHaveProperty("reply_markup");
   });
 
   it("does nothing when Telegram is not configured", async () => {

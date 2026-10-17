@@ -33,6 +33,35 @@ const options = {
 };
 
 describe("authoritative sync", () => {
+  it("syncs the first day and does not repeatedly overwrite structured distance", async () => {
+    const workouts = [{
+      workoutId: 104,
+      workoutDay: options.oldest,
+      workoutTypeValueId: 3,
+      title: "HR run",
+      totalTimePlanned: 50 / 60,
+      distancePlanned: 7668,
+      structure: {
+        primaryIntensityMetric: "percentOfThresholdHr",
+        structure: [{
+          type: "step",
+          steps: [{ length: { value: 3000, unit: "second" }, targets: [{ minValue: 75, maxValue: 85 }] }],
+        }],
+      },
+    }];
+    const intervals = new FakeIntervals([]);
+    const first = await syncWorkouts(workouts, intervals, options);
+    expect(first.created).toHaveLength(1);
+    const payload = intervals.createEvent.mock.calls[0]![0];
+    expect(payload.description).toContain("TrainingPeaks planned distance: 7.668 km");
+    expect(payload).not.toHaveProperty("distance");
+    const next = new FakeIntervals([{ id: 2001, ...payload, distance: 0 }]);
+    const second = await syncWorkouts(workouts, next, options);
+    expect(second.unchanged).toHaveLength(1);
+    expect(second.updated).toHaveLength(0);
+    expect(next.updateEvent).not.toHaveBeenCalled();
+  });
+
   it("adopts a unique manual import and overwrites it from TrainingPeaks", async () => {
     const intervals = new FakeIntervals([
       {
@@ -141,8 +170,8 @@ describe("authoritative sync", () => {
         workoutId: 103,
         workoutDay: "2026-08-15",
         workoutTypeValueId: 100,
-        title: existing.name,
-        description: existing.description,
+        title: existing.name ?? null,
+        description: existing.description ?? null,
       },
     ];
     const intervals = new FakeIntervals([existing]);
@@ -194,6 +223,28 @@ describe("authoritative sync", () => {
       },
     ]);
     expect(intervals.deleteEvent).toHaveBeenCalledWith(1003);
+  });
+
+  it("removes a stale duplicate left behind when a workout moved out of today", async () => {
+    const current = {
+      id: 1010,
+      start_date_local: "2026-08-15T00:00:00",
+      name: "Rest Day",
+      category: "NOTE",
+      description: "Rest Day",
+      external_id: "tp:105",
+    };
+    const stale = { ...current, id: 1011, start_date_local: `${options.oldest}T00:00:00` };
+    const intervals = new FakeIntervals([current, stale]);
+    const result = await syncWorkouts([{
+      workoutId: 105,
+      workoutDay: "2026-08-15",
+      workoutTypeValueId: 7,
+    }], intervals, options);
+    expect(result.unchanged).toEqual([expect.objectContaining({ eventId: current.id })]);
+    expect(result.deleted).toEqual([expect.objectContaining({ eventId: stale.id })]);
+    expect(intervals.deleteEvent).toHaveBeenCalledExactlyOnceWith(stale.id);
+    expect(intervals.updateEvent).not.toHaveBeenCalled();
   });
 
   it("preserves unrelated Intervals events", async () => {

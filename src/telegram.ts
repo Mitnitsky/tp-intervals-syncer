@@ -1,9 +1,5 @@
 import type { SyncResult } from "./types.js";
-
-interface TelegramConfig {
-  botToken: string;
-  chatId: string;
-}
+import { TelegramApi, type TelegramConfig } from "./telegram-api.js";
 
 const fieldLabels: Record<string, string> = {
   start_date_local: "date",
@@ -75,12 +71,6 @@ function changeSection(result: SyncResult): string[] {
   return sections;
 }
 
-function workflowUrl(): string {
-  const server = process.env.GITHUB_SERVER_URL ?? "https://github.com";
-  const repository = process.env.GITHUB_REPOSITORY ?? "Mitnitsky/tp-intervals-syncer";
-  return `${server}/${repository}/actions/workflows/sync.yml`;
-}
-
 function runUrl(): string | undefined {
   const runId = process.env.GITHUB_RUN_ID;
   return runId
@@ -98,7 +88,7 @@ export class TelegramNotifier {
   async sendStarted(dryRun: boolean): Promise<void> {
     await this.#send(
       `TrainingPeaks sync started${dryRun ? " (dry run)" : ""}.`,
-      runUrl() ?? workflowUrl(),
+      runUrl(),
       "View run",
     );
   }
@@ -115,12 +105,12 @@ export class TelegramNotifier {
       `Deleted: ${result.deleted.length}`,
       ...changeSection(result),
     ].join("\n");
-    await this.#send(message, runUrl() ?? workflowUrl(), runUrl() ? "View run" : "Run sync");
+    await this.#send(message, runUrl(), "View run");
     for (const item of result.updated) {
       await this.#send(
         fullDiff(item),
-        runUrl() ?? workflowUrl(),
-        runUrl() ? "View run" : "Run sync",
+        runUrl(),
+        "View run",
       );
     }
   }
@@ -129,12 +119,16 @@ export class TelegramNotifier {
     const message = error instanceof Error ? error.message : String(error);
     await this.#send(
       `TrainingPeaks sync failed.\n${message.slice(0, 1_000)}`,
-      runUrl() ?? workflowUrl(),
-      runUrl() ? "View failed run" : "Open sync workflow",
+      runUrl(),
+      "View failed run",
     );
   }
 
-  async #send(message: string, link: string, buttonText: string): Promise<void> {
+  async sendMessage(message: string): Promise<void> {
+    await this.#send(message, undefined, "View run");
+  }
+
+  async #send(message: string, link: string | undefined, buttonText: string): Promise<void> {
     const config = this.#config;
     if (!config) {
       return;
@@ -167,36 +161,29 @@ export class TelegramNotifier {
   async #sendChunk(
     config: TelegramConfig,
     message: string,
-    link: string,
+    link: string | undefined,
     buttonText: string,
     includeButton: boolean,
   ): Promise<void> {
     for (let attempt = 1; attempt <= 3; attempt += 1) {
-      const response = await fetch(
-        `https://api.telegram.org/bot${config.botToken}/sendMessage`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            chat_id: config.chatId,
-            text: message,
-            disable_web_page_preview: true,
-            ...(includeButton
-              ? {
-                  reply_markup: {
-                    inline_keyboard: [[{ text: buttonText, url: link }]],
-                  },
-                }
-              : {}),
-          }),
-          signal: AbortSignal.timeout(15_000),
-        },
-      );
-      if (response.ok) {
+      try {
+        await new TelegramApi(config.botToken).request("sendMessage", {
+          chat_id: config.chatId,
+          text: message,
+          disable_web_page_preview: true,
+          ...(includeButton && link
+            ? {
+                reply_markup: {
+                  inline_keyboard: [[{ text: buttonText, url: link }]],
+                },
+              }
+            : {}),
+        });
         return;
-      }
-      if (attempt === 3) {
-        throw new Error(`Telegram notification failed with HTTP ${response.status}.`);
+      } catch (error) {
+        if (attempt === 3) {
+          throw error;
+        }
       }
       await new Promise((resolve) => setTimeout(resolve, attempt * 1_000));
     }

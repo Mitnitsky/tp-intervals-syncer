@@ -5,10 +5,12 @@ Intervals.icu. TrainingPeaks wins when a matching event differs.
 
 ## Behavior
 
-- Syncs future, uncompleted TrainingPeaks workouts.
+- Syncs today's and future, uncompleted TrainingPeaks workouts by default.
 - Uses `external_id=tp:<workoutId>` for idempotent creates and updates.
 - Adopts one uniquely matching untagged Intervals.icu event instead of duplicating it.
 - Converts structured swim, bike, and run sessions to Intervals workout syntax.
+- Lets Intervals calculate structured-workout distance from the steps, preserving
+  TrainingPeaks' planned distance in the notes instead of repeatedly overwriting it.
 - Assigns planned local start times: Sunday/Monday/Wednesday workouts sequentially
   from 05:00, Tuesday/Thursday swims at 06:15, and Friday/Saturday workouts
   sequentially from 06:00 using their planned durations and TrainingPeaks order.
@@ -39,20 +41,43 @@ Create one GitHub Actions repository secret named `TP_INTERVALS_SYNC_CONFIG`:
   },
   "sync": {
     "daysAhead": 90,
-    "includeToday": false,
+    "includeToday": true,
     "skipDates": [],
     "timeZone": "Asia/Jerusalem"
   }
 }
 ```
 
-The workflow runs at 05:00 Israel time. It is scheduled at both possible UTC hours
-and skips the duplicate, so daylight-saving changes do not shift the local run time.
+The workflow is scheduled at 02:00 UTC (05:00 Israel daylight time, 04:00 standard
+time). GitHub may delay scheduled runs.
 Manual runs default to dry-run.
 
 Telegram notifications report sync start, completion statistics, and failures. Each
-message includes a button to the current Actions run or the manual workflow page. The
-bot menu also contains a permanent **Run sync on GitHub** button.
+message from Actions links to the current run. Sync controls live in Telegram's
+bottom **Menu**, rather than being repeated on every notification. Old URL buttons
+in existing messages still open GitHub; use the menu commands instead.
+
+## Persistent Telegram bot
+
+Run one bot instance on an always-on Docker host. It polls Telegram without needing
+an inbound port or GitHub token. Only the configured `telegram.chatId` can trigger
+sync; commands run sequentially. `/start` shows help, `/sync` writes changes,
+and `/dry_run` previews them. The bot menu is changed from a web link to commands.
+An existing webhook must be removed before polling can start.
+
+```powershell
+docker build -t tp-intervals-syncer:run .
+$env:TP_INTERVALS_SYNC_CONFIG = Get-Content -Raw .\local-config.json
+docker run -d --name tp-intervals-bot --restart unless-stopped --shm-size=2g `
+  -e TP_INTERVALS_SYNC_CONFIG --mount source=tp-intervals-bot-state,target=/app/state `
+  --entrypoint node tp-intervals-syncer:run dist/bot.js
+```
+
+The state volume prevents processed Telegram commands from replaying after restart.
+A request interrupted by a restart is not automatically retried; send it again.
+The bot runs sync directly; daily scheduled GitHub runs remain enabled separately.
+Keep the same configuration in GitHub and on the host, and set `includeToday` to
+`true` if an older configuration explicitly disabled it.
 
 ## Local validation
 

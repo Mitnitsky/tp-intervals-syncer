@@ -222,6 +222,9 @@ export function trainingPeaksWorkoutToEvent(
 
   const workoutText = trainingPeaksStructureToIntervals(workout.structure, sport);
   const metrics = [
+    workoutText && workout.distancePlanned != null
+      ? `TrainingPeaks planned distance: ${metricText(workout.distancePlanned / 1_000)} km`
+      : undefined,
     workout.tssPlanned == null
       ? undefined
       : `TrainingPeaks planned TSS: ${metricText(workout.tssPlanned)}`,
@@ -245,7 +248,7 @@ export function trainingPeaksWorkoutToEvent(
   if (workout.totalTimePlanned != null) {
     payload.moving_time = Math.trunc(Number(workout.totalTimePlanned) * 3600);
   }
-  if (workout.distancePlanned != null) {
+  if (workout.distancePlanned != null && !workoutText) {
     payload.distance = Number(workout.distancePlanned);
   }
   if (workout.tssPlanned != null && !workoutText) {

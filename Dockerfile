@@ -17,5 +17,8 @@ COPY --from=builder /app/package-lock.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 
+RUN mkdir /app/state && chown pwuser:pwuser /app/state
+ENV TP_INTERVALS_BOT_STATE=/app/state/bot-state.json
+
 USER pwuser
 ENTRYPOINT ["node", "dist/index.js"]

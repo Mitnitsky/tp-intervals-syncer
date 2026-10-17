@@ -18,13 +18,13 @@ const configSchema = z.object({
   sync: z
     .object({
       daysAhead: z.number().int().min(1).max(730).default(90),
-      includeToday: z.boolean().default(false),
+      includeToday: z.boolean().default(true),
       skipDates: z.array(z.iso.date()).default([]),
       timeZone: z.string().min(1).default("Asia/Jerusalem"),
     })
     .default({
       daysAhead: 90,
-      includeToday: false,
+      includeToday: true,
       skipDates: [],
       timeZone: "Asia/Jerusalem",
     }),

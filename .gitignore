@@ -3,5 +3,8 @@ dist/
 coverage/
 .env
 local-config.json
+config.txt
+bot-state.json
+bot-state.json.tmp
 playwright-report/
 test-results/
