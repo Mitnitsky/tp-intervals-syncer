@@ -1,7 +1,8 @@
-import type { IntervalsEvent, IntervalsEventPayload } from "./types.js";
+import type { IntervalsActivity, IntervalsEvent, IntervalsEventPayload } from "./types.js";
 
 export interface IntervalsApi {
   getEvents(oldest: string, newest: string): Promise<IntervalsEvent[]>;
+  getActivities(oldest: string, newest: string): Promise<IntervalsActivity[]>;
   createEvent(payload: IntervalsEventPayload): Promise<IntervalsEvent>;
   updateEvent(eventId: number, payload: IntervalsEventPayload): Promise<IntervalsEvent>;
   deleteEvent(eventId: number): Promise<void>;
@@ -23,6 +24,18 @@ export class IntervalsClient implements IntervalsApi {
     return this.#request<IntervalsEvent[]>(
       "GET",
       `/athlete/${encodeURIComponent(this.#athleteId)}/events?${query.toString()}`,
+    );
+  }
+
+  getActivities(oldest: string, newest: string): Promise<IntervalsActivity[]> {
+    const query = new URLSearchParams({
+      oldest: `${oldest}T00:00:00`,
+      newest: `${newest}T23:59:59`,
+      fields: "id,start_date_local,name,type,paired_event_id",
+    });
+    return this.#request<IntervalsActivity[]>(
+      "GET",
+      `/athlete/${encodeURIComponent(this.#athleteId)}/activities?${query.toString()}`,
     );
   }
 

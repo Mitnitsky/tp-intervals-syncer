@@ -45,6 +45,14 @@ function fullDiff(item: SyncResult["updated"][number]): string {
 
 function changeSection(result: SyncResult): string[] {
   const sections: string[] = [];
+  const completed = result.skipped.filter((item) => item.reason === "completed_in_intervals");
+  if (completed.length > 0) {
+    sections.push(
+      "",
+      "Already completed in Intervals.icu:",
+      ...completed.map((item) => `• ${item.date} — ${item.name ?? item.workoutId}`),
+    );
+  }
   if (result.created.length > 0) {
     sections.push(
       "",

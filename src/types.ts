@@ -67,6 +67,14 @@ export interface IntervalsEvent {
   icu_training_load?: number | null;
 }
 
+export interface IntervalsActivity {
+  id: string;
+  start_date_local: string;
+  name?: string | null;
+  type?: string | null;
+  paired_event_id?: number | null;
+}
+
 export interface SyncItem {
   externalId: string;
   date: string;
@@ -96,6 +104,7 @@ export interface SyncResult {
   skipped: Array<{
     workoutId?: number | null;
     date?: string;
+    name?: string;
     reason: string;
   }>;
   deleted: Array<{

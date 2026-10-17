@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { IntervalsApi } from "../src/intervals.js";
 import { syncWorkouts } from "../src/sync.js";
-import type { IntervalsEvent, IntervalsEventPayload } from "../src/types.js";
+import type { IntervalsActivity, IntervalsEvent, IntervalsEventPayload } from "../src/types.js";
 
 class FakeIntervals implements IntervalsApi {
   readonly createEvent = vi.fn(async (payload: IntervalsEventPayload) => ({
@@ -18,10 +18,17 @@ class FakeIntervals implements IntervalsApi {
 
   readonly deleteEvent = vi.fn(async () => undefined);
 
-  constructor(private readonly events: IntervalsEvent[]) {}
+  constructor(
+    private readonly events: IntervalsEvent[],
+    private readonly activities: IntervalsActivity[] = [],
+  ) {}
 
   async getEvents(): Promise<IntervalsEvent[]> {
     return this.events;
+  }
+
+  async getActivities(): Promise<IntervalsActivity[]> {
+    return this.activities;
   }
 }
 
@@ -33,6 +40,77 @@ const options = {
 };
 
 describe("authoritative sync", () => {
+  const plannedRide = {
+    workoutId: 106,
+    workoutDay: options.oldest,
+    workoutTypeValueId: 2,
+    title: "Indoor Endurance + Hills",
+    totalTimePlanned: 2,
+  };
+
+  it("does not recreate a completed unpaired ride with a platform-prefixed title", async () => {
+    const intervals = new FakeIntervals([], [{
+      id: "ride",
+      start_date_local: `${options.oldest}T05:56:27`,
+      type: "VirtualRide",
+      name: "MyWhoosh - Indoor Endurance + Hills",
+      paired_event_id: null,
+    }]);
+    const result = await syncWorkouts([plannedRide, {
+      ...plannedRide, workoutId: 107, title: "Evening Ride",
+    }], intervals, options);
+    expect(result.skipped).toEqual([{
+      workoutId: 106,
+      date: options.oldest,
+      name: plannedRide.title,
+      reason: "completed_in_intervals",
+    }]);
+    expect(result.created).toEqual([expect.objectContaining({ externalId: "tp:107" })]);
+    expect(intervals.createEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { date: "2026-08-12", type: "Ride", name: plannedRide.title },
+    { date: options.oldest, type: "Run", name: plannedRide.title },
+    { date: options.oldest, type: "Ride", name: "Morning Ride" },
+    { date: options.oldest, type: "Ride", name: `${plannedRide.title} recovery` },
+  ])("does not mistake an unrelated activity for a completed plan: %j", async (activity) => {
+    const intervals = new FakeIntervals([], [{
+      id: "activity",
+      start_date_local: `${activity.date}T06:00:00`,
+      type: activity.type,
+      name: activity.name,
+    }]);
+    const result = await syncWorkouts([plannedRide], intervals, options);
+    expect(result.created).toHaveLength(1);
+    expect(result.skipped).toHaveLength(0);
+  });
+
+  it("preserves a paired managed event without overwriting the completed workout", async () => {
+    const event = {
+      id: 1012,
+      external_id: "tp:106",
+      start_date_local: `${options.oldest}T06:00:00`,
+      name: plannedRide.title,
+      category: "WORKOUT",
+      type: "Ride",
+    };
+    const intervals = new FakeIntervals([event], [{
+      id: "ride",
+      start_date_local: `${options.oldest}T06:15:00`,
+      name: "Morning Ride",
+      type: "Ride",
+      paired_event_id: event.id,
+    }]);
+    const result = await syncWorkouts([plannedRide], intervals, options);
+    expect(result.skipped).toEqual([expect.objectContaining({ reason: "completed_in_intervals" })]);
+    expect(result.created).toHaveLength(0);
+    expect(result.updated).toHaveLength(0);
+    expect(result.deleted).toHaveLength(0);
+    expect(intervals.updateEvent).not.toHaveBeenCalled();
+    expect(intervals.deleteEvent).not.toHaveBeenCalled();
+  });
+
   it("syncs the first day and does not repeatedly overwrite structured distance", async () => {
     const workouts = [{
       workoutId: 104,

@@ -50,7 +50,12 @@ describe("TelegramNotifier", () => {
         },
       ],
       unchanged: [],
-      skipped: [],
+      skipped: [{
+        workoutId: 100,
+        date: "2026-08-13",
+        name: "Finished Ride",
+        reason: "completed_in_intervals",
+      }],
       deleted: [],
       dryRun: true,
       sourceOfTruth: "TrainingPeaks",
@@ -73,6 +78,7 @@ describe("TelegramNotifier", () => {
     expect(body.text).toContain("• 2026-08-14 — Easy Run");
     expect(body.text).toContain("notes/workout structure: 13 characters → 27 characters");
     expect(body.text).toContain("duration: not set → 30m");
+    expect(body.text).toContain("Already completed in Intervals.icu:\n• 2026-08-13 — Finished Ride");
     const detailRequest = fetchMock.mock.calls[1];
     const rawDetailBody = detailRequest?.[1]?.body;
     expect(typeof rawDetailBody).toBe("string");

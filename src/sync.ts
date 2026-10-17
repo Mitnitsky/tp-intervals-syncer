@@ -4,6 +4,7 @@ import { schedulePlannedWorkouts } from "./schedule.js";
 import type {
   IntervalsEvent,
   IntervalsEventPayload,
+  IntervalsActivity,
   ChangeDetail,
   SyncItem,
   SyncResult,
@@ -26,6 +27,31 @@ function naturalPayloadKey(payload: IntervalsEventPayload): string {
     payload.category,
     payload.type ?? "",
   ].join("\u0000");
+}
+
+function completedInIntervals(
+  payload: IntervalsEventPayload,
+  events: IntervalsEvent[],
+  activities: IntervalsActivity[],
+): IntervalsActivity | undefined {
+  if (payload.category !== "WORKOUT") {
+    return undefined;
+  }
+  const title = payload.name.trim().toLowerCase().replace(/\s+/g, " ");
+  return activities.find((activity) => {
+    if (activity.start_date_local.slice(0, 10) !== payload.start_date_local.slice(0, 10)) {
+      return false;
+    }
+    if (activity.paired_event_id != null) {
+      return events.some((event) => event.id === activity.paired_event_id);
+    }
+    const sport = activity.type?.replace(/^Virtual/, "");
+    if (sport !== payload.type) {
+      return false;
+    }
+    const activityTitle = activity.name?.trim().toLowerCase().replace(/\s+/g, " ") ?? "";
+    return activityTitle === title || activityTitle.endsWith(` - ${title}`);
+  });
 }
 
 function changedFields(event: IntervalsEvent, payload: IntervalsEventPayload): string[] {
@@ -168,7 +194,10 @@ export async function syncWorkouts(
   }
 
   const scheduledPayloads = schedulePlannedWorkouts(payloads);
-  const existingEvents = await intervals.getEvents(options.oldest, options.newest);
+  const [existingEvents, activities] = await Promise.all([
+    intervals.getEvents(options.oldest, options.newest),
+    intervals.getActivities(options.oldest, options.newest),
+  ]);
   const managedEvents = existingEvents.filter((event) => event.external_id?.startsWith("tp:"));
   const existingByExternalId = new Map<string, IntervalsEvent[]>();
   for (const event of managedEvents) {
@@ -206,6 +235,24 @@ export async function syncWorkouts(
     }
 
     const item = itemFromPayload(payload);
+    const completed = completedInIntervals(
+      payload,
+      adopted && existing ? [existing] : matches,
+      activities,
+    );
+    if (completed) {
+      const completedEventId = completed.paired_event_id ?? existing?.id;
+      if (completedEventId !== undefined) {
+        retainedEventIds.add(completedEventId);
+      }
+      skipped.push({
+        workoutId: Number(payload.external_id.slice(3)),
+        date: item.date,
+        name: item.name,
+        reason: "completed_in_intervals",
+      });
+      continue;
+    }
     if (existing) {
       retainedEventIds.add(existing.id);
     }

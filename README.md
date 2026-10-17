@@ -6,6 +6,10 @@ Intervals.icu. TrainingPeaks wins when a matching event differs.
 ## Behavior
 
 - Syncs today's and future, uncompleted TrainingPeaks workouts by default.
+- Does not recreate workouts already completed in Intervals: matches an exact
+  pairing, or an unpaired activity on the same day with the same sport and title
+  (including a platform prefix such as `MyWhoosh - `). `VirtualRide`/`VirtualRun`
+  count as `Ride`/`Run`. Other workouts on the same day are still synced.
 - Uses `external_id=tp:<workoutId>` for idempotent creates and updates.
 - Adopts one uniquely matching untagged Intervals.icu event instead of duplicating it.
 - Converts structured swim, bike, and run sessions to Intervals workout syntax.
