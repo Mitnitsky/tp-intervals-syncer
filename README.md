@@ -23,6 +23,10 @@ Intervals.icu. TrainingPeaks wins when a matching event differs.
   and line breaks, preserving the wording, prescriptions, and structured workout steps.
 - Deletes stale future events only when they are explicitly managed by this sync
   (`external_id` starts with `tp:`). Manual and unrelated Intervals events are preserved.
+- Reports planned HR targets against the athlete's sport-specific Intervals.icu
+  zones without changing workouts. It checks unpaired calendar workouts within
+  the sync window, including manually added ones. In a dry run it checks the
+  current calendar, not proposed changes.
 - Supports a no-write dry run.
 
 ## Configuration
@@ -66,8 +70,10 @@ in existing messages still open GitHub; use the menu commands instead.
 Run one bot instance on an always-on Docker host. It polls Telegram without needing
 an inbound port or GitHub token. Only the configured `telegram.chatId` can trigger
 sync; commands run sequentially. `/start` shows help, `/sync` writes changes,
-and `/dry_run` previews them. The bot menu is changed from a web link to commands.
-An existing webhook must be removed before polling can start.
+and `/dry_run` previews them. `/hr_zones` checks the current Intervals.icu plan
+within the configured date window and replies in Telegram without running a
+sync or writing to Intervals.icu. The bot menu is changed from a web link to
+commands. An existing webhook must be removed before polling can start.
 
 ```powershell
 docker build -t tp-intervals-syncer:run .
@@ -99,6 +105,21 @@ npm run sync -- --export-json C:\path\to\trainingpeaks-export.json --dry-run
 ```
 
 Run without `--dry-run` only after reviewing the generated create/update report.
+
+To check the current Intervals.icu plan without syncing, signing into TrainingPeaks,
+or sending Telegram notifications, use the same configuration and run:
+
+```powershell
+npm run sync -- --check-hr-zones
+```
+
+The JSON report lists the BPM and configured zones that Intervals.icu maps each
+structured HR step to. If a native HR zone or an unambiguous zone label is present,
+the check reports whether the target matches, is below or above, or crosses the
+zone boundary. A workout title can supply the label for a single-step workout.
+Unlabeled HR steps still show their actual zones; pace/power-only or unstructured
+workouts are not assessed for HR. Sync notifications summarize the check and list
+mismatches without adjusting the program.
 
 ## Authentication notes
 

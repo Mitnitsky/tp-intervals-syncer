@@ -5,6 +5,9 @@ import { fileURLToPath } from "node:url";
 import { setTimeout } from "node:timers/promises";
 import { z } from "zod";
 import { loadConfig } from "./config.js";
+import { syncDateRange } from "./dates.js";
+import { checkPlannedHrZones } from "./hr-zones.js";
+import { IntervalsClient } from "./intervals.js";
 import { TelegramBot } from "./telegram-bot.js";
 
 async function main(): Promise<void> {
@@ -22,7 +25,8 @@ async function main(): Promise<void> {
       throw error;
     }
   }
-  const bot = new TelegramBot(config.telegram, async (dryRun) => {
+  const intervals = new IntervalsClient(config.intervals.apiKey, config.intervals.athleteId);
+  const sync = async (dryRun: boolean): Promise<void> => {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(process.execPath, [
         fileURLToPath(new URL("./index.js", import.meta.url)),
@@ -37,9 +41,13 @@ async function main(): Promise<void> {
         }
       });
     });
+  };
+  const bot = new TelegramBot(config.telegram, sync, () => {
+    const { oldest, newest } = syncDateRange(new Date(), config.sync);
+    return checkPlannedHrZones(intervals, oldest, newest);
   });
   await bot.configure();
-  console.log("Telegram bot ready; listening for authorized sync commands.");
+  console.log("Telegram bot ready; listening for authorized commands.");
   for (;;) {
     try {
       const updates = await bot.getUpdates(offset);

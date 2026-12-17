@@ -1,3 +1,4 @@
+import type { HrZoneReport } from "./hr-zones.js";
 import { TelegramApi, type TelegramConfig } from "./telegram-api.js";
 import { TelegramNotifier } from "./telegram.js";
 
@@ -21,6 +22,7 @@ export class TelegramBot {
   constructor(
     private readonly config: TelegramConfig,
     private readonly sync: (dryRun: boolean) => Promise<void>,
+    private readonly checkHrZones: () => Promise<HrZoneReport>,
   ) {
     this.#api = new TelegramApi(config.botToken);
     this.#notifier = new TelegramNotifier(config);
@@ -33,9 +35,10 @@ export class TelegramBot {
     }
     await this.#api.request("setMyCommands", {
       commands: [
-        { command: "start", description: "Show sync buttons" },
+        { command: "start", description: "Show bot help" },
         { command: "sync", description: "Sync TrainingPeaks to Intervals.icu" },
         { command: "dry_run", description: "Preview changes without writing" },
+        { command: "hr_zones", description: "Check planned HR targets without syncing" },
       ],
       scope: { type: "chat", chat_id: this.config.chatId },
     });
@@ -78,9 +81,18 @@ export class TelegramBot {
     }
     if (sync || dryRun) {
       await this.sync(dryRun);
+    } else if (command === "/hr_zones" && !callback) {
+      let report: HrZoneReport;
+      try {
+        report = await this.checkHrZones();
+      } catch (error) {
+        await this.#notifier.sendMessage("Could not check planned HR zones in Intervals.icu.");
+        throw error;
+      }
+      await this.#notifier.sendHrZoneReport(report);
     } else if (!callback) {
       await this.#notifier.sendMessage(
-        "Use /sync to sync TrainingPeaks to Intervals.icu, or /dry_run to preview without changes. Both commands are available in Menu below.",
+        "Use /sync to sync TrainingPeaks to Intervals.icu, /dry_run to preview without changes, or /hr_zones to check planned HR targets. All commands are available in Menu below.",
       );
     }
   }

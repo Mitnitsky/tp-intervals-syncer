@@ -1,6 +1,7 @@
 import { loadConfig } from "./config.js";
 import { trainingPeaksWorkoutToEvent } from "./convert.js";
-import { addDays, currentDateInTimeZone } from "./dates.js";
+import { syncDateRange } from "./dates.js";
+import { checkPlannedHrZones } from "./hr-zones.js";
 import { IntervalsClient } from "./intervals.js";
 import { syncWorkouts } from "./sync.js";
 import { TelegramNotifier } from "./telegram.js";
@@ -8,16 +9,19 @@ import { loadTrainingPeaksExport, TrainingPeaksClient } from "./trainingpeaks.js
 
 interface Arguments {
   dryRun: boolean;
+  checkHrZones: boolean;
   exportPath?: string;
   validateExportPath?: string;
 }
 
 function parseArguments(argv: string[]): Arguments {
-  const args: Arguments = { dryRun: false };
+  const args: Arguments = { dryRun: false, checkHrZones: false };
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
     if (argument === "--dry-run") {
       args.dryRun = true;
+    } else if (argument === "--check-hr-zones") {
+      args.checkHrZones = true;
     } else if (argument === "--export-json" || argument === "--validate-export") {
       const value = argv[index + 1];
       if (!value) {
@@ -32,6 +36,9 @@ function parseArguments(argv: string[]): Arguments {
     } else {
       throw new Error(`Unknown argument: ${argument}`);
     }
+  }
+  if (args.checkHrZones && (args.exportPath || args.validateExportPath)) {
+    throw new Error("--check-hr-zones reads the Intervals.icu calendar and does not take a TrainingPeaks export.");
   }
   return args;
 }
@@ -70,28 +77,41 @@ async function main(): Promise<void> {
       console.error(`Telegram notification error: ${message}`);
     });
   };
-  await notify(() => notifier.sendStarted(args.dryRun));
+  if (!args.checkHrZones) {
+    await notify(() => notifier.sendStarted(args.dryRun));
+  }
   try {
-    const today = currentDateInTimeZone(new Date(), config.sync.timeZone);
-    const oldest = config.sync.includeToday ? today : addDays(today, 1);
-    const newest = addDays(today, config.sync.daysAhead);
+    const { oldest, newest } = syncDateRange(new Date(), config.sync);
+    const intervals = new IntervalsClient(config.intervals.apiKey, config.intervals.athleteId);
+    if (args.checkHrZones) {
+      const report = await checkPlannedHrZones(intervals, oldest, newest);
+      console.log(JSON.stringify(report, null, 2));
+      return;
+    }
+
     const sourceWorkouts = args.exportPath
       ? await loadTrainingPeaksExport(args.exportPath)
       : await new TrainingPeaksClient(
           config.trainingPeaks.username,
           config.trainingPeaks.password,
         ).getPlannedWorkouts(oldest, newest);
-    const intervals = new IntervalsClient(config.intervals.apiKey, config.intervals.athleteId);
     const result = await syncWorkouts(sourceWorkouts, intervals, {
       oldest,
       newest,
       skipDates: new Set(config.sync.skipDates),
       dryRun: args.dryRun,
     });
-    console.log(JSON.stringify(result, null, 2));
-    await notify(() => notifier.sendCompleted(result));
+    const hrZones = await checkPlannedHrZones(intervals, oldest, newest).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`Planned HR zone check failed: ${message}`);
+      return null;
+    });
+    console.log(JSON.stringify({ ...result, hrZones: hrZones ?? { status: "unavailable" } }, null, 2));
+    await notify(() => notifier.sendCompleted(result, hrZones));
   } catch (error) {
-    await notify(() => notifier.sendFailed(error));
+    if (!args.checkHrZones) {
+      await notify(() => notifier.sendFailed(error));
+    }
     throw error;
   }
 }

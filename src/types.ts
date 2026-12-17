@@ -67,6 +67,30 @@ export interface IntervalsEvent {
   icu_training_load?: number | null;
 }
 
+export interface IntervalsWorkoutTarget {
+  units?: string | null;
+  value?: number | null;
+  start?: number | null;
+  end?: number | null;
+}
+
+export interface IntervalsWorkoutStep {
+  steps?: IntervalsWorkoutStep[] | null;
+  text?: string | null;
+  hr?: IntervalsWorkoutTarget | null;
+  _hr?: IntervalsWorkoutTarget | null;
+}
+
+export interface IntervalsPlannedWorkout extends IntervalsEvent {
+  paired_activity_id?: string | null;
+  workout_doc?: { steps?: IntervalsWorkoutStep[] | null } | null;
+}
+
+export interface IntervalsSportSettings {
+  types?: string[] | null;
+  hr_zones?: number[] | null;
+}
+
 export interface IntervalsActivity {
   id: string;
   start_date_local: string;

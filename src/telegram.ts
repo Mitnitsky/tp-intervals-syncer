@@ -1,3 +1,4 @@
+import type { HrZoneReport } from "./hr-zones.js";
 import type { SyncResult } from "./types.js";
 import { TelegramApi, type TelegramConfig } from "./telegram-api.js";
 
@@ -79,6 +80,54 @@ function changeSection(result: SyncResult): string[] {
   return sections;
 }
 
+function bpmText([low, high]: [number, number]): string {
+  return low === high ? `${low} bpm` : `${low}-${high} bpm`;
+}
+
+function hrZoneDetails(report: HrZoneReport, includeAllSteps: boolean): string[] {
+  const steps = report.workouts.flatMap((workout) => workout.steps);
+  const counts = [
+    `${steps.filter((step) => step.status === "match").length} matched`,
+    `${steps.filter((step) => ["below", "above", "crosses"].includes(step.status)).length} outside target`,
+    `${steps.filter((step) => step.status === "unlabeled").length} without a zone label`,
+    `${steps.filter((step) => step.status === "unavailable").length} unavailable`,
+  ];
+  return [
+    `Steps: ${counts.join(", ")}.`,
+    `Workouts without a structured HR target: ${report.workoutsWithoutHr}.`,
+    ...report.workouts.flatMap((workout) => {
+      const details = workout.steps.flatMap((step) => {
+        if (step.status === "unavailable" || !step.targetBpm) {
+          return [`  Step ${step.step}: could not resolve target or zone.`];
+        }
+        if (!includeAllSteps && (step.status === "match" || step.status === "unlabeled")) {
+          return [];
+        }
+        const target = `  Step ${step.step}: ${bpmText(step.targetBpm)} (${step.actualZones})`;
+        if (step.status === "unlabeled") {
+          return [`${target}; no intended zone labeled.`];
+        }
+        if (!step.intendedBpm) {
+          return [];
+        }
+        const status = step.status === "match" ? "matches" : step.status;
+        return [
+          `${target} ${status} ${step.intendedZone} (${bpmText(step.intendedBpm)}).`,
+        ];
+      });
+      return details.length ? [`• ${workout.date} — ${workout.name}`, ...details] : [];
+    }),
+  ];
+}
+
+function hrZoneSection(report: HrZoneReport | null | undefined, dryRun: boolean): string[] {
+  if (report === undefined) {
+    return [];
+  }
+  const header = dryRun ? "Planned HR zones (current Intervals.icu calendar):" : "Planned HR zones:";
+  return ["", header, ...(report ? hrZoneDetails(report, false) : ["Check unavailable."])];
+}
+
 function runUrl(): string | undefined {
   const runId = process.env.GITHUB_RUN_ID;
   return runId
@@ -101,7 +150,7 @@ export class TelegramNotifier {
     );
   }
 
-  async sendCompleted(result: SyncResult): Promise<void> {
+  async sendCompleted(result: SyncResult, hrZones?: HrZoneReport | null): Promise<void> {
     const mode = result.dryRun ? "Dry run completed" : "Sync completed";
     const message = [
       `${mode}.`,
@@ -111,6 +160,7 @@ export class TelegramNotifier {
       `Unchanged: ${result.unchanged.length}`,
       `Skipped: ${result.skipped.length}`,
       `Deleted: ${result.deleted.length}`,
+      ...hrZoneSection(hrZones, result.dryRun),
       ...changeSection(result),
     ].join("\n");
     await this.#send(message, runUrl(), "View run");
@@ -134,6 +184,14 @@ export class TelegramNotifier {
 
   async sendMessage(message: string): Promise<void> {
     await this.#send(message, undefined, "View run");
+  }
+
+  async sendHrZoneReport(report: HrZoneReport): Promise<void> {
+    const { oldest, newest } = report.dateRange;
+    await this.sendMessage([
+      `Planned HR zones in Intervals.icu (${oldest} to ${newest}):`,
+      ...hrZoneDetails(report, true),
+    ].join("\n"));
   }
 
   async #send(message: string, link: string | undefined, buttonText: string): Promise<void> {

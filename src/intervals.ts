@@ -1,4 +1,10 @@
-import type { IntervalsActivity, IntervalsEvent, IntervalsEventPayload } from "./types.js";
+import type {
+  IntervalsActivity,
+  IntervalsEvent,
+  IntervalsEventPayload,
+  IntervalsPlannedWorkout,
+  IntervalsSportSettings,
+} from "./types.js";
 
 export interface IntervalsApi {
   getEvents(oldest: string, newest: string): Promise<IntervalsEvent[]>;
@@ -36,6 +42,28 @@ export class IntervalsClient implements IntervalsApi {
     return this.#request<IntervalsActivity[]>(
       "GET",
       `/athlete/${encodeURIComponent(this.#athleteId)}/activities?${query.toString()}`,
+    );
+  }
+
+  getPlannedWorkouts(oldest: string, newest: string): Promise<IntervalsPlannedWorkout[]> {
+    const query = new URLSearchParams({
+      oldest,
+      newest,
+      category: "WORKOUT",
+      resolve: "true",
+      hrRange: "0",
+      fields: "id,start_date_local,name,category,type,description,paired_activity_id,workout_doc.steps",
+    });
+    return this.#request<IntervalsPlannedWorkout[]>(
+      "GET",
+      `/athlete/${encodeURIComponent(this.#athleteId)}/events?${query.toString()}`,
+    );
+  }
+
+  getSportSettings(): Promise<IntervalsSportSettings[]> {
+    return this.#request<IntervalsSportSettings[]>(
+      "GET",
+      `/athlete/${encodeURIComponent(this.#athleteId)}/sport-settings`,
     );
   }
 

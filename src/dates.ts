@@ -21,3 +21,14 @@ export function addDays(date: string, days: number): string {
   return value.toISOString().slice(0, 10);
 }
 
+export function syncDateRange(
+  now: Date,
+  { timeZone, includeToday, daysAhead }: { timeZone: string; includeToday: boolean; daysAhead: number },
+): { oldest: string; newest: string } {
+  const today = currentDateInTimeZone(now, timeZone);
+  return {
+    oldest: includeToday ? today : addDays(today, 1),
+    newest: addDays(today, daysAhead),
+  };
+}
+

@@ -61,7 +61,23 @@ describe("TelegramNotifier", () => {
       sourceOfTruth: "TrainingPeaks",
     };
 
-    await notifier.sendCompleted(result);
+    await notifier.sendCompleted(result, {
+      dateRange: result.dateRange,
+      workoutsWithoutHr: 1,
+      workouts: [{
+        eventId: 1001,
+        date: "2026-08-14",
+        name: "Easy Run",
+        steps: [{
+          step: 1,
+          status: "above",
+          actualZones: "Z3",
+          intendedZone: "Z2",
+          intendedBpm: [149, 165],
+          targetBpm: [166, 170],
+        }],
+      }],
+    });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     const request = fetchMock.mock.calls[0];
@@ -74,6 +90,8 @@ describe("TelegramNotifier", () => {
     };
     expect(body.text).toContain("Dry run completed.");
     expect(body.text).toContain("Source: 20");
+    expect(body.text).toContain("Planned HR zones (current Intervals.icu calendar):");
+    expect(body.text).toContain("Step 1: 166-170 bpm (Z3) above Z2 (149-165 bpm).");
     expect(body.text).toContain("Would update:");
     expect(body.text).toContain("• 2026-08-14 — Easy Run");
     expect(body.text).toContain("notes/workout structure: 13 characters → 27 characters");
